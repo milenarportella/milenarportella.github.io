@@ -168,75 +168,170 @@
     toast.textContent = msg; toast.classList.add('show');
     clearTimeout(toastT); toastT = setTimeout(() => toast.classList.remove('show'), 2200);
   }
-  document.getElementById('copy-email').addEventListener('click', async () => {
+  document.getElementById('copy-email')?.addEventListener('click', async () => {
     const email = 'milenaribeiroport@outlook.com';
     try { await navigator.clipboard.writeText(email); showToast('E-mail copiado ✓'); }
     catch { showToast(email); }
   });
 
-  /* ---------- pasta de projetos: cards saem em arco ---------- */
-  const folio = document.getElementById('projetos');
+  (() => {
+/* ---------- projetos: galeria horizontal + abertura do case ---------- */
   const stage = document.getElementById('folio-stage');
-  const fBack = document.getElementById('big-folder');
-  const fFront = document.getElementById('bf-front');
   const fcards = [...document.querySelectorAll('.fcard')];
-  const ghostAlpha = [.95, .75, .55, .38];
-  let geo = null;
+  const info = {
+    box: document.getElementById('fh-info'), kicker: document.getElementById('fh-kicker'),
+    name: document.getElementById('fh-name'), lead: document.getElementById('fh-lead'),
+    meta: document.getElementById('fh-meta'), go: document.getElementById('fh-go')
+  };
+  const N = fcards.length;
+  let areaTop = 0, areaH = 0, hovering = false, pos = 0, target = 0, opened = -1, W = 0, H = 0, mobile = false, cw = 0, ch = 0, dragging = false, raf = 0, morph = 0;
+  const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+  const counter = document.getElementById('fh-count');
 
-  function folioLayout() {
-    const W = stage.clientWidth, H = stage.clientHeight;
-    const mobile = W <= 860;
-    const cw = mobile ? Math.round(W * 0.28) : Math.round(Math.min(Math.max(W * 0.135, 150), 210));
-    const ch = Math.round(cw * 1.32);
-    const g = mobile
-      ? { cx: -0.12 * W, cy: 0.45 * H, r: 0.74 * W, folder: 54, up: 0, ghosts: 0, targets: [26, 5, -16, -37, -54, -66, -76, -84] }
-      : { cx: 0.47 * W, cy: 0.92 * H, r: Math.min(0.54 * H, 0.4 * W), folder: 122, up: 90, ghosts: 4, targets: [102, 86, 70, 54, 40, 28, 17, 7] };
-    g.cw = cw; g.ch = ch;
-    const fw = Math.round(cw * 1.25), fh = Math.round(cw * 0.95);
+  function measure() {
+    W = stage.clientWidth; H = stage.clientHeight; mobile = W <= 860;
+    const tb = (() => { const t = stage.querySelector('.fh-title'); return t ? t.getBoundingClientRect().bottom - stage.getBoundingClientRect().top + 24 : 0; })();
+    const bottomPad = mobile ? 90 : 70;
+    areaTop = tb; areaH = Math.max(H - tb - bottomPad, 200);
+    cw = mobile ? Math.round(Math.min(W * 0.6, 250)) : Math.round(clamp(W * 0.21, 210, 340));
+    cw = Math.round(Math.min(cw, areaH * 0.9 / 1.3));
+    ch = Math.round(cw * 1.3);
     stage.style.setProperty('--cw', cw + 'px');
     stage.style.setProperty('--ch', ch + 'px');
-    stage.style.setProperty('--fw', fw + 'px');
-    stage.style.setProperty('--fh', fh + 'px');
-    const [fx, fy] = arcPoint(g, g.folder);
-    fBack.style.transform = `translate(${fx - fw / 2}px, ${fy - fh / 2}px)`;
-    fFront.style.transform = `translate(${fx - fw / 2}px, ${fy - fh / 2 + fh * 0.2}px)`;
-    geo = g;
   }
-  function arcPoint(g, deg) {
-    const a = deg * Math.PI / 180;
-    return [g.cx + g.r * Math.cos(a), g.cy - g.r * Math.sin(a)];
-  }
-  function folioUpdate() {
-    if (!geo) return;
-    const top = folio.offsetTop, vh = innerHeight;
-    const start = top - vh * 0.6, end = top + vh * 0.45;
-    const p = reduce ? 1 : Math.min(Math.max((scrollY - start) / (end - start), 0), 1);
-    let ghost = 0;
+  function render() {
+    const open = opened >= 0;
     fcards.forEach((c, i) => {
-      const li = Math.min(Math.max((p - i * 0.07) / 0.5, 0), 1);
-      const e = 1 - Math.pow(1 - li, 3);
-      const deg = geo.folder + (geo.targets[i] - geo.folder) * e;
-      const [x, y] = arcPoint(geo, deg);
-      const rot = (geo.up - deg) * 0.55;
-      const s = 0.5 + 0.5 * e;
-      c.style.transform = `translate3d(${(x - geo.cw / 2).toFixed(1)}px, ${(y - geo.ch / 2).toFixed(1)}px, 0) rotate(${rot.toFixed(1)}deg) scale(${s.toFixed(3)})`;
-      c.style.zIndex = String(20 - i);
-      if (c.classList.contains('ghost')) {
-        const a = ghost < geo.ghosts ? ghostAlpha[ghost] : 0;
-        ghost++;
-        c.style.opacity = (a * e).toFixed(3);
+      let x, y, z, ry, rz, s, op = 1, zi;
+      if (!open) {
+        let d = i - pos; d = ((d + N / 2) % N + N) % N - N / 2; const ad = Math.abs(d);
+        const step = mobile ? cw * 0.95 : cw * 1.2;
+        x = W / 2 - cw / 2 + Math.sin(clamp(d, -2.6, 2.6) * 0.62) * step * 1.28 + (ad > 2.6 ? (d - Math.sign(d) * 2.6) * step : 0);
+        y = areaTop + areaH / 2 - ch / 2 + ad * ad * 5;
+        z = -ad * 90; ry = clamp(-d, -2.6, 2.6) * 24; rz = 0;
+        s = 1 - Math.min(ad, 3) * 0.06;
+        op = clamp(1.25 - ad * 0.22, 0, 1);
+        zi = 100 - Math.round(ad * 10);
+      } else {
+        const k = (i - opened + N) % N;            // 0 = card aberto
+        const cx = mobile ? W / 2 : W * 0.73, cy = mobile ? H * 0.27 : H * 0.5;
+        const big = mobile ? 0.8 : 1.18;
+        x = cx - cw / 2 + k * (mobile ? 16 : 26);
+        y = cy - ch / 2 - k * (mobile ? 6 : 14);
+        z = -k * 40; ry = 0; rz = k === 0 ? 0 : (k % 2 ? 1 : -1) * (2 + k * 1.2);
+        s = big - k * 0.045;
+        op = k > 4 ? 0 : 1;
+        zi = 100 - k;
       }
-      c.style.pointerEvents = e > 0.6 ? 'auto' : 'none';
+      c.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px) rotateY(${ry.toFixed(1)}deg) rotate(${rz.toFixed(1)}deg) scale(${s.toFixed(3)})`;
+      c.style.opacity = op.toFixed(3);
+      c.style.zIndex = zi;
+      c.style.pointerEvents = (open && i !== opened) || op < 0.2 ? 'none' : 'auto';
+      c.classList.toggle('is-center', !open && Math.abs(i - pos) < 0.5);
     });
+    const ci = ((Math.round(pos) % N) + N) % N;
+    counter.textContent = String((open ? opened : ci) + 1).padStart(2, '0') + ' / ' + String(N).padStart(2, '0');
   }
-  let fTick = false;
-  const fSchedule = () => { if (!fTick) { fTick = true; requestAnimationFrame(() => { fTick = false; folioUpdate(); }); } };
-  folioLayout(); folioUpdate();
-  addEventListener('scroll', fSchedule, { passive: true });
-  addEventListener('resize', () => { folioLayout(); folioUpdate(); });
+  function loop() {
+    const r = stage.getBoundingClientRect();
+    const seen = r.top < innerHeight * 0.5 && r.bottom > innerHeight * 0.5;
+    const auto = !reduce && !dragging && !hovering && opened < 0 && seen && !document.hidden;
+    if (auto) target += 0.0045;
+    pos += (target - pos) * (dragging ? 0.35 : 0.1);
+    if (!auto && Math.abs(target - pos) < 0.001) pos = target;
+    render();
+    raf = (auto || pos !== target) ? requestAnimationFrame(loop) : 0;
+  }
+  const kick = () => { if (!raf) raf = requestAnimationFrame(loop); };
+  const go = (t) => { target = Math.round(t); kick(); };
+  const nudge = (t) => { target = t; kick(); };
 
-  document.querySelectorAll('.fcard.soon').forEach(c => c.addEventListener('click', e => {
-    e.preventDefault();
-    showToast('Esse case chega em breve ✨');
-  }));
+  function fill(i) {
+    const c = fcards[i], d = window.FH_DATA[i];
+    info.kicker.textContent = (c.querySelector('.fc-num').textContent + ' · ' + c.querySelector('.fc-cat').textContent).toUpperCase();
+    info.name.textContent = c.querySelector('b').textContent;
+    info.lead.textContent = d.lead;
+    info.meta.innerHTML = d.meta.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
+    info.go.href = d.href;
+  }
+  function morphTo(fn) {
+    stage.classList.add('morph'); clearTimeout(morph);
+    fn(); render();
+    morph = setTimeout(() => stage.classList.remove('morph'), 1100);
+  }
+  function openCase(i) {
+    fill(i); target = pos = Math.round(pos) + (((i - Math.round(pos)) % N + N + N / 2) % N - N / 2);
+    stage.classList.remove('has-info');
+    morphTo(() => { opened = i; stage.classList.add('is-open'); });
+    setTimeout(() => stage.classList.add('has-info'), 650);
+  }
+  function switchCase(delta) {
+    const i = (opened + delta + N) % N;
+    stage.classList.remove('has-info');
+    morphTo(() => { opened = i; target = pos = i; });
+    setTimeout(() => { fill(i); stage.classList.add('has-info'); }, 450);
+  }
+  function closeCase() {
+    stage.classList.remove('has-info');
+    morphTo(() => { const i = opened; opened = -1; stage.classList.remove('is-open'); target = pos = Math.round(pos) + (((i - Math.round(pos)) % N + N + N / 2) % N - N / 2); });
+  }
+
+  const leave = (i) => {
+    if (stage.classList.contains('leaving')) return;
+    stage.classList.add('leaving');
+    const href = window.FH_DATA[i].href;
+    setTimeout(() => { location.href = href; }, 280);
+  };
+  fcards.forEach((c, i) => c.addEventListener('click', e => { if (e.detail === 0) leave(i); }));
+
+  document.getElementById('fh-prev').addEventListener('click', () => go(Math.round(target) - 1));
+  document.getElementById('fh-next').addEventListener('click', () => go(Math.round(target) + 1));
+  document.getElementById('fh-back').addEventListener('click', closeCase);
+  document.getElementById('fh-up').addEventListener('click', () => switchCase(-1));
+  document.getElementById('fh-down').addEventListener('click', () => switchCase(1));
+  addEventListener('keydown', e => {
+    const r = stage.getBoundingClientRect();
+    if (r.bottom < innerHeight * 0.3 || r.top > innerHeight * 0.7) return;
+    if (opened >= 0) { if (e.key === 'Escape') closeCase(); else if (e.key === 'ArrowDown' || e.key === 'ArrowRight') switchCase(1); else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') switchCase(-1); return; }
+    if (e.key === 'ArrowRight') go(Math.round(target) + 1);
+    if (e.key === 'ArrowLeft') go(Math.round(target) - 1);
+  });
+
+  /* arrastar / deslizar */
+  let sx = 0, sp = 0, moved = 0;
+  const cardsEl = document.getElementById('fcards');
+  cardsEl.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') hovering = true; });
+  cardsEl.addEventListener('pointerleave', () => { hovering = false; target = Math.round(target); kick(); });
+  let downCard = null;
+  const cardAt = (x, y) => [...fcards].sort((a, b) => b.style.zIndex - a.style.zIndex).find(c => {
+    if (parseFloat(c.style.opacity) < 0.2) return false;
+    const r = c.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  }) || null;
+  cardsEl.addEventListener('pointerdown', e => { if (opened >= 0) return; downCard = e.target.closest('.fcard') || cardAt(e.clientX, e.clientY); dragging = true; target = pos; sx = e.clientX; sp = target; moved = 0; stage.dataset.moved = '0'; });
+  addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const dx = e.clientX - sx; moved = Math.max(moved, Math.abs(dx));
+    if (moved > 12) stage.dataset.moved = '1';
+    nudge(sp - dx / (cw * 0.9));
+  });
+  addEventListener('pointercancel', () => { dragging = false; target = Math.round(target); kick(); });
+  addEventListener('pointerup', () => {
+    if (!dragging) return; dragging = false;
+    if (moved <= 12 && downCard) { leave(fcards.indexOf(downCard)); downCard = null; return; }
+    downCard = null;
+    target = Math.round(target); kick();
+    setTimeout(() => { stage.dataset.moved = '0'; }, 30);
+  });
+  cardsEl.addEventListener('wheel', e => {
+    if (opened >= 0) return;
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY) && Math.abs(e.deltaX) > 4) {
+      e.preventDefault(); nudge(target + e.deltaX / 260);
+      clearTimeout(cardsEl._w); cardsEl._w = setTimeout(() => go(target), 140);
+    }
+  }, { passive: false });
+
+  measure(); render();
+  addEventListener('resize', () => { measure(); render(); });
+  pos = reduce ? 0 : -1.2; target = 0; kick();
+})();
 })();
